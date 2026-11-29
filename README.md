@@ -1,0 +1,77 @@
+# openshift-doctor
+
+Plain-English health checks for OpenShift and Kubernetes clusters.
+
+`osdoctor` reads the same YAML you would get from `oc get ... -o yaml` and
+turns it into a short report a human can act on: which node is not Ready,
+which pod is stuck in CrashLoopBackOff, which cluster operator is Degraded —
+each as an `OK` / `WARN` / `FAIL` line, with a summary at the end. It exits
+with code 1 when anything FAILs, so it can also gate a script or CI job.
+
+## Install
+
+```bash
+pip install openshift-doctor
+```
+
+Or from source:
+
+```bash
+git clone https://github.com/tarakram408/openshift-doctor.git
+cd openshift-doctor
+pip install .
+```
+
+## Use
+
+Against files you saved (works offline, no cluster needed):
+
+```bash
+oc get nodes -o yaml > nodes.yaml
+oc get pods -A -o yaml > pods.yaml
+oc get clusteroperators -o yaml > co.yaml
+
+osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml
+```
+
+Against a live cluster (`oc` must be installed and logged in):
+
+```bash
+osdoctor --live
+```
+
+Try it on the bundled samples:
+
+```bash
+osdoctor --nodes examples/sample-nodes.yaml --pods examples/sample-pods.yaml
+```
+
+```
+[WARN] (nodes) Node worker-1 reports DiskPressure.
+[FAIL] (pods) Pod prod/api-5c4b1 container api is in CrashLoopBackOff.
+
+Summary: 0 OK, 1 warning(s), 1 failure(s).
+```
+
+## What it checks
+
+- **Nodes** — Ready status, plus Disk / Memory / PID pressure.
+- **Pods** — phase (Failed/Unknown fail, anything not Running warns),
+  CrashLoopBackOff, and containers restarting 5+ times.
+- **Cluster operators** (OpenShift) — Available and Degraded conditions.
+
+## Development
+
+```bash
+pip install -e .
+python -m pytest tests/
+```
+
+The checks themselves are pure functions over parsed YAML, so every rule is
+unit-tested offline in `tests/test_checks.py`. Contributions welcome — new
+checks are just a function that takes a parsed document and returns
+`Finding` objects.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
