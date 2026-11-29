@@ -1,0 +1,105 @@
+from osdoctor.checks import (
+    check_cluster_operators,
+    check_nodes,
+    check_pods,
+    run_all,
+    summarize,
+)
+
+
+def _node(name, ready="True", disk="False"):
+    return {
+        "metadata": {"name": name},
+        "status": {
+            "conditions": [
+                {"type": "Ready", "status": ready},
+                {"type": "DiskPressure", "status": disk},
+                {"type": "MemoryPressure", "status": "False"},
+                {"type": "PIDPressure", "status": "False"},
+            ]
+        },
+    }
+
+
+def test_nodes_all_ready():
+    doc = {"items": [_node("n1"), _node("n2")]}
+    findings = check_nodes(doc)
+    assert [f.severity for f in findings] == ["OK"]
+
+
+def test_node_not_ready_fails():
+    doc = {"items": [_node("n1", ready="False")]}
+    findings = check_nodes(doc)
+    assert any(f.severity == "FAIL" and "n1" in f.message for f in findings)
+
+
+def test_node_disk_pressure_warns():
+    doc = {"items": [_node("n1", disk="True")]}
+    findings = check_nodes(doc)
+    assert any(f.severity == "WARN" and "DiskPressure" in f.message for f in findings)
+
+
+def _pod(name, phase="Running", restarts=0, waiting=None):
+    cs = {"name": "app", "restartCount": restarts, "state": {}}
+    if waiting:
+        cs["state"] = {"waiting": {"reason": waiting}}
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "status": {"phase": phase, "containerStatuses": [cs]},
+    }
+
+
+def test_pods_healthy():
+    doc = {"items": [_pod("a"), _pod("b")]}
+    assert [f.severity for f in check_pods(doc)] == ["OK"]
+
+
+def test_pod_crashloop_fails():
+    doc = {"items": [_pod("a", waiting="CrashLoopBackOff")]}
+    findings = check_pods(doc)
+    assert any(f.severity == "FAIL" for f in findings)
+
+
+def test_pod_many_restarts_warns():
+    doc = {"items": [_pod("a", restarts=9)]}
+    findings = check_pods(doc)
+    assert any(f.severity == "WARN" and "restarted 9" in f.message for f in findings)
+
+
+def test_pod_failed_phase_fails():
+    doc = {"items": [_pod("a", phase="Failed")]}
+    assert any(f.severity == "FAIL" for f in check_pods(doc))
+
+
+def _op(name, available="True", degraded="False"):
+    return {
+        "metadata": {"name": name},
+        "status": {
+            "conditions": [
+                {"type": "Available", "status": available},
+                {"type": "Degraded", "status": degraded},
+            ]
+        },
+    }
+
+
+def test_operators_healthy():
+    doc = {"items": [_op("etcd"), _op("kube-apiserver")]}
+    assert [f.severity for f in check_cluster_operators(doc)] == ["OK"]
+
+
+def test_operator_degraded_warns():
+    doc = {"items": [_op("etcd", degraded="True")]}
+    assert any(f.severity == "WARN" for f in check_cluster_operators(doc))
+
+
+def test_run_all_and_summary():
+    docs = {
+        "nodes": {"items": [_node("n1")]},
+        "pods": {"items": [_pod("a", waiting="CrashLoopBackOff")]},
+        "operators": {"items": [_op("etcd")]},
+    }
+    findings = run_all(docs)
+    counts = summarize(findings)
+    assert counts["FAIL"] == 1
+    assert counts["OK"] == 2
