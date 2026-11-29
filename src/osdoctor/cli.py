@@ -16,12 +16,14 @@ import sys
 
 import yaml
 
+from . import __version__
 from .checks import run_all, summarize
 
 _KINDS = {
     "nodes": "nodes",
     "pods": "pods --all-namespaces",
     "operators": "clusteroperators",
+    "deployments": "deployments --all-namespaces",
 }
 
 
@@ -47,8 +49,12 @@ def main(argv=None):
         "--operators", help="YAML file from `oc get clusteroperators -o yaml`"
     )
     parser.add_argument(
+        "--deployments", help="YAML file from `oc get deployments -A -o yaml`"
+    )
+    parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"
     )
+    parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
 
     docs = {}
@@ -65,6 +71,8 @@ def main(argv=None):
             docs["pods"] = _load_file(args.pods)
         if args.operators:
             docs["operators"] = _load_file(args.operators)
+        if args.deployments:
+            docs["deployments"] = _load_file(args.deployments)
 
     if not docs:
         parser.print_help()
