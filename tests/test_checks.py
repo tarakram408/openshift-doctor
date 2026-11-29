@@ -1,5 +1,6 @@
 from osdoctor.checks import (
     check_cluster_operators,
+    check_deployments,
     check_nodes,
     check_pods,
     run_all,
@@ -91,6 +92,45 @@ def test_operators_healthy():
 def test_operator_degraded_warns():
     doc = {"items": [_op("etcd", degraded="True")]}
     assert any(f.severity == "WARN" for f in check_cluster_operators(doc))
+
+
+def test_pod_image_pull_fails():
+    doc = {"items": [_pod("a", waiting="ImagePullBackOff")]}
+    findings = check_pods(doc)
+    assert any(
+        f.severity == "FAIL" and "cannot pull" in f.message for f in findings
+    )
+
+
+def _deployment(name, desired, available):
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": {"replicas": desired},
+        "status": {"availableReplicas": available},
+    }
+
+
+def test_deployments_healthy():
+    doc = {"items": [_deployment("web", 3, 3), _deployment("api", 2, 2)]}
+    assert [f.severity for f in check_deployments(doc)] == ["OK"]
+
+
+def test_deployment_zero_available_fails():
+    doc = {"items": [_deployment("web", 2, 0)]}
+    findings = check_deployments(doc)
+    assert any(f.severity == "FAIL" and "0 of 2" in f.message for f in findings)
+
+
+def test_deployment_partial_warns():
+    doc = {"items": [_deployment("web", 3, 1)]}
+    findings = check_deployments(doc)
+    assert any(f.severity == "WARN" and "1 of 3" in f.message for f in findings)
+
+
+def test_deployment_scaled_to_zero_skipped():
+    doc = {"items": [_deployment("web", 0, 0)]}
+    findings = check_deployments(doc)
+    assert not any(f.severity == "FAIL" for f in findings)
 
 
 def test_run_all_and_summary():
