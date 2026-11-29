@@ -30,8 +30,9 @@ Against files you saved (works offline, no cluster needed):
 oc get nodes -o yaml > nodes.yaml
 oc get pods -A -o yaml > pods.yaml
 oc get clusteroperators -o yaml > co.yaml
+oc get deployments -A -o yaml > deployments.yaml
 
-osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml
+osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml --deployments deployments.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -57,8 +58,11 @@ Summary: 0 OK, 1 warning(s), 1 failure(s).
 
 - **Nodes** — Ready status, plus Disk / Memory / PID pressure.
 - **Pods** — phase (Failed/Unknown fail, anything not Running warns),
-  CrashLoopBackOff, and containers restarting 5+ times.
+  CrashLoopBackOff, image-pull failures (ImagePullBackOff / ErrImagePull),
+  and containers restarting 5+ times.
 - **Cluster operators** (OpenShift) — Available and Degraded conditions.
+- **Deployments** — available replicas vs. desired (FAIL at zero available,
+  WARN when only some are up).
 
 ## Development
 
