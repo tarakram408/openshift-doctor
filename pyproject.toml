@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openshift-doctor"
+version = "0.1.0"
+description = "Plain-English health checks for OpenShift and Kubernetes clusters, from saved 'oc'/'kubectl' output or a live cluster."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Tarak Ram Ayala" }]
+keywords = ["openshift", "kubernetes", "health-check", "devops", "sre"]
+dependencies = ["PyYAML>=6.0"]
+
+[project.scripts]
+osdoctor = "osdoctor.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/tarakram408/openshift-doctor"
+
+[tool.setuptools.packages.find]
+where = ["src"]
