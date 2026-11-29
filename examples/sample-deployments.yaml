@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: List
+items:
+  - metadata:
+      name: web
+      namespace: prod
+    spec:
+      replicas: 3
+    status:
+      availableReplicas: 3
+  - metadata:
+      name: billing
+      namespace: prod
+    spec:
+      replicas: 2
+    status:
+      availableReplicas: 0
