@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: List
+items:
+  - metadata:
+      name: web-7d9f8
+      namespace: prod
+    status:
+      phase: Running
+      containerStatuses:
+        - name: web
+          restartCount: 0
+          state:
+            running: {}
+  - metadata:
+      name: api-5c4b1
+      namespace: prod
+    status:
+      phase: Running
+      containerStatuses:
+        - name: api
+          restartCount: 12
+          state:
+            waiting:
+              reason: CrashLoopBackOff
