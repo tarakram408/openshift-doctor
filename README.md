@@ -31,8 +31,12 @@ oc get nodes -o yaml > nodes.yaml
 oc get pods -A -o yaml > pods.yaml
 oc get clusteroperators -o yaml > co.yaml
 oc get deployments -A -o yaml > deployments.yaml
+oc get services -A -o yaml > services.yaml
+oc get endpoints -A -o yaml > endpoints.yaml
 
-osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml --deployments deployments.yaml
+osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
+  --deployments deployments.yaml \
+  --services services.yaml --endpoints endpoints.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -54,6 +58,18 @@ osdoctor --nodes examples/sample-nodes.yaml --pods examples/sample-pods.yaml
 Summary: 0 OK, 1 warning(s), 1 failure(s).
 ```
 
+The services check needs its own pair of files:
+
+```bash
+osdoctor --services examples/sample-services.yaml --endpoints examples/sample-endpoints.yaml
+```
+
+```
+[FAIL] (services) Service prod/api has no endpoints — no pods are receiving its traffic. Check that its selector matches a running pod's labels.
+
+Summary: 0 OK, 0 warning(s), 1 failure(s).
+```
+
 ## What it checks
 
 - **Nodes** — Ready status, plus Disk / Memory / PID pressure.
@@ -63,6 +79,10 @@ Summary: 0 OK, 1 warning(s), 1 failure(s).
 - **Cluster operators** (OpenShift) — Available and Degraded conditions.
 - **Deployments** — available replicas vs. desired (FAIL at zero available,
   WARN when only some are up).
+- **Services** — a Service whose selector matches no ready endpoint
+  (no Endpoints object, or one with no addresses) fails — its traffic
+  has nowhere to go. Needs `--endpoints` alongside `--services`.
+  ExternalName Services and Services without a selector are skipped.
 
 ## Development
 
