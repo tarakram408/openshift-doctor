@@ -2,6 +2,15 @@
 
 ## 0.2.0
 
+- New check: **Services with no endpoints** — flags Services whose
+  selector matches no ready endpoint (no Endpoints object, or one with
+  no addresses). ExternalName Services and Services without a selector
+  are skipped, and passing `--services` without `--endpoints` warns
+  instead of guessing.
+- New `--services` and `--endpoints` CLI options; `--live` mode now
+  fetches both.
+- Added `examples/sample-services.yaml` and
+  `examples/sample-endpoints.yaml`.
 - New check: **Deployments** — flags workloads whose available replicas are
   below the desired count (FAIL when zero are available, WARN when some but
   not all are up).
