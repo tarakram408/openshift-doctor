@@ -2,6 +2,7 @@ from osdoctor.checks import (
     check_cluster_operators,
     check_nodes,
     check_pods,
+    check_services,
     run_all,
     summarize,
 )
@@ -103,3 +104,81 @@ def test_run_all_and_summary():
     counts = summarize(findings)
     assert counts["FAIL"] == 1
     assert counts["OK"] == 2
+
+
+def _service(name, selector=None, svc_type="ClusterIP"):
+    spec = {}
+    if selector is not None:
+        spec["selector"] = selector
+    if svc_type:
+        spec["type"] = svc_type
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": spec,
+    }
+
+
+def _endpoints(name, addresses=("10.0.0.1",)):
+    subsets = [{"addresses": [{"ip": ip} for ip in addresses]}] if addresses else []
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "subsets": subsets,
+    }
+
+
+def test_services_healthy():
+    services = {"items": [_service("web", {"app": "web"})]}
+    endpoints = {"items": [_endpoints("web")]}
+    assert [f.severity for f in check_services(services, endpoints)] == ["OK"]
+
+
+def test_service_missing_endpoints_object_fails():
+    services = {"items": [_service("web", {"app": "web"})]}
+    endpoints = {"items": []}
+    findings = check_services(services, endpoints)
+    assert any(
+        f.severity == "FAIL" and "prod/web" in f.message for f in findings
+    )
+
+
+def test_service_empty_endpoints_fails():
+    services = {"items": [_service("web", {"app": "web"})]}
+    endpoints = {"items": [_endpoints("web", addresses=())]}
+    findings = check_services(services, endpoints)
+    assert any(f.severity == "FAIL" and "no endpoints" in f.message for f in findings)
+
+
+def test_service_external_name_skipped():
+    services = {"items": [_service("db", svc_type="ExternalName")]}
+    findings = check_services(services, {"items": []})
+    assert findings == []
+
+
+def test_service_without_selector_skipped():
+    services = {"items": [_service("manual", selector=None)]}
+    findings = check_services(services, {"items": []})
+    assert findings == []
+
+
+def test_services_without_endpoints_data_warns():
+    services = {"items": [_service("web", {"app": "web"})]}
+    findings = check_services(services)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "no endpoints data" in findings[0].message
+
+
+def test_services_single_object_docs():
+    service = _service("web", {"app": "web"})
+    service["kind"] = "Service"
+    endpoints = _endpoints("web")
+    endpoints["kind"] = "Endpoints"
+    assert [f.severity for f in check_services(service, endpoints)] == ["OK"]
+
+
+def test_services_via_run_all():
+    docs = {
+        "services": {"items": [_service("web", {"app": "web"})]},
+        "endpoints": {"items": [_endpoints("web")]},
+    }
+    findings = run_all(docs)
+    assert [f.severity for f in findings] == ["OK"]
