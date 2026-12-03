@@ -21,6 +21,13 @@ def _items(doc):
     return []
 
 
+def _as_list(doc, kind):
+    """Accept a List document, or a single object of the given kind."""
+    if isinstance(doc, dict) and doc.get("kind") == kind:
+        return [doc]
+    return _items(doc)
+
+
 def check_nodes(nodes_doc):
     """Nodes should all be Ready, and none should be under pressure."""
     findings = []
@@ -119,8 +126,80 @@ def check_cluster_operators(operators_doc):
     return findings
 
 
+def _endpoint_addresses(endpoints_doc):
+    """Map (namespace, name) -> True where the Endpoints object lists
+    at least one address (a pod ready to receive traffic)."""
+    live = {}
+    for ep in _as_list(endpoints_doc, "Endpoints"):
+        meta = ep.get("metadata", {})
+        key = (meta.get("namespace", "?"), meta.get("name", "?"))
+        addresses = []
+        for subset in ep.get("subsets", []) or []:
+            addresses += subset.get("addresses", []) or []
+        live[key] = bool(addresses)
+    return live
+
+
+def check_services(services_doc, endpoints_doc=None):
+    """A Service is only useful if traffic can reach a pod behind it.
+
+    Flags Services whose selector matches no ready endpoint: either no
+    Endpoints object exists for the Service, or its Endpoints list no
+    addresses. ExternalName Services and Services without a selector
+    (their Endpoints are managed by hand) are skipped — there is nothing
+    to match against. Without endpoints data the check cannot run, so it
+    says so instead of guessing.
+    """
+    findings = []
+    services = _as_list(services_doc, "Service")
+    if not services:
+        return findings
+    if endpoints_doc is None:
+        return [
+            Finding(
+                "WARN",
+                "services",
+                "Services supplied but no endpoints data — pass "
+                "--endpoints (from `oc get endpoints -A -o yaml`) to "
+                "check them.",
+            )
+        ]
+    live = _endpoint_addresses(endpoints_doc)
+    checked = 0
+    for svc in services:
+        meta = svc.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        spec = svc.get("spec", {}) or {}
+        if spec.get("type") == "ExternalName":
+            continue  # ExternalName Services never have Endpoints.
+        if not spec.get("selector"):
+            continue  # Endpoints managed by hand; nothing to match.
+        checked += 1
+        key = (meta.get("namespace", "?"), meta.get("name", "?"))
+        if not live.get(key):
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "services",
+                    f"Service {name} has no endpoints — no pods are "
+                    "receiving its traffic. Check that its selector "
+                    "matches a running pod's labels.",
+                )
+            )
+    if not findings and checked:
+        findings.append(
+            Finding(
+                "OK",
+                "services",
+                f"All {checked} service(s) with selectors have endpoints.",
+            )
+        )
+    return findings
+
+
 def run_all(docs):
-    """docs: dict with optional keys 'nodes', 'pods', 'operators'."""
+    """docs: dict with optional keys 'nodes', 'pods', 'operators',
+    'services', 'endpoints'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -128,6 +207,8 @@ def run_all(docs):
         findings += check_pods(docs["pods"])
     if "operators" in docs:
         findings += check_cluster_operators(docs["operators"])
+    if "services" in docs:
+        findings += check_services(docs["services"], docs.get("endpoints"))
     return findings
 
 
