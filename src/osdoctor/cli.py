@@ -2,6 +2,7 @@
 
 Two ways to feed it data:
   1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
+               --deployments deployments.yaml \
                --services services.yaml --endpoints endpoints.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
@@ -17,12 +18,14 @@ import sys
 
 import yaml
 
+from . import __version__
 from .checks import run_all, summarize
 
 _KINDS = {
     "nodes": "nodes",
     "pods": "pods --all-namespaces",
     "operators": "clusteroperators",
+    "deployments": "deployments --all-namespaces",
     "services": "services --all-namespaces",
     "endpoints": "endpoints --all-namespaces",
 }
@@ -50,6 +53,9 @@ def main(argv=None):
         "--operators", help="YAML file from `oc get clusteroperators -o yaml`"
     )
     parser.add_argument(
+        "--deployments", help="YAML file from `oc get deployments -A -o yaml`"
+    )
+    parser.add_argument(
         "--services", help="YAML file from `oc get services -A -o yaml`"
     )
     parser.add_argument(
@@ -58,6 +64,7 @@ def main(argv=None):
     parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"
     )
+    parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
 
     docs = {}
@@ -74,6 +81,8 @@ def main(argv=None):
             docs["pods"] = _load_file(args.pods)
         if args.operators:
             docs["operators"] = _load_file(args.operators)
+        if args.deployments:
+            docs["deployments"] = _load_file(args.deployments)
         if args.services:
             docs["services"] = _load_file(args.services)
         if args.endpoints:

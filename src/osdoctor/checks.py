@@ -84,6 +84,15 @@ def check_pods(pods_doc):
                         f"Pod {name} container {cs.get('name')} is in CrashLoopBackOff.",
                     )
                 )
+            elif waiting in ("ImagePullBackOff", "ErrImagePull"):
+                findings.append(
+                    Finding(
+                        "FAIL",
+                        "pods",
+                        f"Pod {name} container {cs.get('name')} cannot pull its "
+                        f"image ({waiting}) — check the image name and registry access.",
+                    )
+                )
             elif restarts >= 5:
                 findings.append(
                     Finding(
@@ -197,9 +206,49 @@ def check_services(services_doc, endpoints_doc=None):
     return findings
 
 
+def check_deployments(deployments_doc):
+    """Deployments should have all desired replicas available."""
+    findings = []
+    deployments = _items(deployments_doc)
+    if not deployments:
+        return findings
+    for dep in deployments:
+        meta = dep.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        desired = dep.get("spec", {}).get("replicas", 1)
+        available = dep.get("status", {}).get("availableReplicas", 0)
+        if desired == 0:
+            continue  # Scaled to zero on purpose.
+        if available == 0:
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "deployments",
+                    f"Deployment {name} has 0 of {desired} replica(s) available.",
+                )
+            )
+        elif available < desired:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "deployments",
+                    f"Deployment {name} has {available} of {desired} replica(s) available.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding(
+                "OK",
+                "deployments",
+                f"All {len(deployments)} deployment(s) fully available.",
+            )
+        )
+    return findings
+
+
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
-    'services', 'endpoints'."""
+    'deployments', 'services', 'endpoints'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -207,6 +256,8 @@ def run_all(docs):
         findings += check_pods(docs["pods"])
     if "operators" in docs:
         findings += check_cluster_operators(docs["operators"])
+    if "deployments" in docs:
+        findings += check_deployments(docs["deployments"])
     if "services" in docs:
         findings += check_services(docs["services"], docs.get("endpoints"))
     return findings

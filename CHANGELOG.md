@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - New check: **Services with no endpoints** — flags Services whose
   selector matches no ready endpoint (no Endpoints object, or one with
@@ -11,6 +11,15 @@
   fetches both.
 - Added `examples/sample-services.yaml` and
   `examples/sample-endpoints.yaml`.
+- New check: **Deployments** — flags workloads whose available replicas are
+  below the desired count (FAIL when zero are available, WARN when some but
+  not all are up).
+- Pods check now also catches `ImagePullBackOff` / `ErrImagePull` — a pod
+  that cannot pull its container image is a FAIL with a plain-English reason.
+- New `--deployments` CLI option and a `--version` flag; `--live` mode now
+  fetches deployments too.
+- Added GitHub Actions CI: the test suite runs on every push and pull request.
+- Added `examples/sample-deployments.yaml`.
 
 ## 0.1.0
 
