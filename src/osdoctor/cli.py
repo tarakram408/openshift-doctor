@@ -1,7 +1,8 @@
 """Command-line entry point for openshift-doctor.
 
 Two ways to feed it data:
-  1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml
+  1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
+               --services services.yaml --endpoints endpoints.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
      (runs `oc get ... -o yaml` for you; `oc` must be logged in already)
@@ -22,6 +23,8 @@ _KINDS = {
     "nodes": "nodes",
     "pods": "pods --all-namespaces",
     "operators": "clusteroperators",
+    "services": "services --all-namespaces",
+    "endpoints": "endpoints --all-namespaces",
 }
 
 
@@ -47,6 +50,12 @@ def main(argv=None):
         "--operators", help="YAML file from `oc get clusteroperators -o yaml`"
     )
     parser.add_argument(
+        "--services", help="YAML file from `oc get services -A -o yaml`"
+    )
+    parser.add_argument(
+        "--endpoints", help="YAML file from `oc get endpoints -A -o yaml`"
+    )
+    parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"
     )
     args = parser.parse_args(argv)
@@ -65,6 +74,10 @@ def main(argv=None):
             docs["pods"] = _load_file(args.pods)
         if args.operators:
             docs["operators"] = _load_file(args.operators)
+        if args.services:
+            docs["services"] = _load_file(args.services)
+        if args.endpoints:
+            docs["endpoints"] = _load_file(args.endpoints)
 
     if not docs:
         parser.print_help()
