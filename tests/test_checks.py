@@ -3,6 +3,7 @@ from osdoctor.checks import (
     check_deployments,
     check_nodes,
     check_pods,
+    check_pvcs,
     check_services,
     run_all,
     summarize,
@@ -222,3 +223,55 @@ def test_services_via_run_all():
     }
     findings = run_all(docs)
     assert [f.severity for f in findings] == ["OK"]
+
+
+def _pvc(name, phase="Bound"):
+    pvc = {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": {"storageClassName": "standard", "resources": {"requests": {"storage": "1Gi"}}},
+    }
+    if phase is not None:
+        pvc["status"] = {"phase": phase}
+    return pvc
+
+
+def test_pvcs_healthy():
+    doc = {"items": [_pvc("data"), _pvc("logs")]}
+    assert [f.severity for f in check_pvcs(doc)] == ["OK"]
+
+
+def test_pvc_pending_warns():
+    doc = {"items": [_pvc("data", "Pending")]}
+    findings = check_pvcs(doc)
+    assert any(
+        f.severity == "WARN" and "prod/data" in f.message for f in findings
+    )
+
+
+def test_pvc_lost_fails():
+    doc = {"items": [_pvc("data", "Lost")]}
+    findings = check_pvcs(doc)
+    assert any(f.severity == "FAIL" and "Lost" in f.message for f in findings)
+
+
+def test_pvc_without_phase_warns():
+    doc = {"items": [_pvc("data", None)]}
+    findings = check_pvcs(doc)
+    assert any(f.severity == "WARN" for f in findings)
+
+
+def test_pvcs_empty_input_skipped():
+    assert check_pvcs({"items": []}) == []
+
+
+def test_pvcs_single_object_doc():
+    pvc = _pvc("data", "Pending")
+    pvc["kind"] = "PersistentVolumeClaim"
+    findings = check_pvcs(pvc)
+    assert [f.severity for f in findings] == ["WARN"]
+
+
+def test_pvcs_via_run_all():
+    docs = {"pvcs": {"items": [_pvc("data", "Pending"), _pvc("logs")]}}
+    findings = run_all(docs)
+    assert [f.severity for f in findings] == ["WARN"]
