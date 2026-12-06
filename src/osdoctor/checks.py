@@ -246,9 +246,70 @@ def check_deployments(deployments_doc):
     return findings
 
 
+def check_pvcs(pvcs_doc):
+    """PersistentVolumeClaims should all be Bound to a volume.
+
+    A Pending claim means no storage has been provisioned for it yet,
+    so any pod that mounts it cannot start. A Lost claim means its
+    volume is gone. Claims with no phase reported yet are flagged as
+    well — a claim fresh out of `oc create` may briefly have none, but
+    one stuck that way is worth a look.
+    """
+    findings = []
+    pvcs = _as_list(pvcs_doc, "PersistentVolumeClaim")
+    if not pvcs:
+        return findings
+    for pvc in pvcs:
+        meta = pvc.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        phase = pvc.get("status", {}).get("phase")
+        if phase == "Bound":
+            continue
+        if phase == "Pending":
+            findings.append(
+                Finding(
+                    "WARN",
+                    "pvcs",
+                    f"PVC {name} is Pending — not bound to any storage "
+                    "yet. Pods mounting it cannot start; check the "
+                    "StorageClass and whether the provisioner can "
+                    "supply a volume.",
+                )
+            )
+        elif phase == "Lost":
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "pvcs",
+                    f"PVC {name} is Lost — its volume is gone. Data on "
+                    "it is not recoverable from the claim; restore "
+                    "from backup if one exists.",
+                )
+            )
+        else:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "pvcs",
+                    f"PVC {name} has no usable phase "
+                    f"({phase!r} reported) — check whether its "
+                    "StorageClass can provision a volume.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding(
+                "OK",
+                "pvcs",
+                f"All {len(pvcs)} persistent volume claim(s) Bound.",
+            )
+        )
+    return findings
+
+
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
-    'deployments', 'services', 'endpoints'."""
+    'deployments', 'services', 'endpoints', 'pvcs'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -260,6 +321,8 @@ def run_all(docs):
         findings += check_deployments(docs["deployments"])
     if "services" in docs:
         findings += check_services(docs["services"], docs.get("endpoints"))
+    if "pvcs" in docs:
+        findings += check_pvcs(docs["pvcs"])
     return findings
 
 
