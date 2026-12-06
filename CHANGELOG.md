@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- New check: **PersistentVolumeClaims not Bound** — flags claims stuck
+  Pending (WARN: no storage provisioned yet, so pods mounting the
+  claim cannot start) or Lost (FAIL: the volume is gone). Claims with
+  no phase reported yet warn as well.
+- New `--pvcs` CLI option; `--live` mode now fetches PVCs too.
+- Added `examples/sample-pvcs.yaml`.
+
 ## 0.2.0
 
 - New check: **Services with no endpoints** — flags Services whose
