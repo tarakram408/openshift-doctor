@@ -33,10 +33,12 @@ oc get clusteroperators -o yaml > co.yaml
 oc get deployments -A -o yaml > deployments.yaml
 oc get services -A -o yaml > services.yaml
 oc get endpoints -A -o yaml > endpoints.yaml
+oc get pvc -A -o yaml > pvcs.yaml
 
 osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
   --deployments deployments.yaml \
-  --services services.yaml --endpoints endpoints.yaml
+  --services services.yaml --endpoints endpoints.yaml \
+  --pvcs pvcs.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -70,6 +72,18 @@ osdoctor --services examples/sample-services.yaml --endpoints examples/sample-en
 Summary: 0 OK, 0 warning(s), 1 failure(s).
 ```
 
+The PVC check needs its own file:
+
+```bash
+osdoctor --pvcs examples/sample-pvcs.yaml
+```
+
+```
+[WARN] (pvcs) PVC prod/uploads is Pending — not bound to any storage yet. Pods mounting it cannot start; check the StorageClass and whether the provisioner can supply a volume.
+
+Summary: 0 OK, 1 warning(s), 0 failure(s).
+```
+
 ## What it checks
 
 - **Nodes** — Ready status, plus Disk / Memory / PID pressure.
@@ -83,6 +97,9 @@ Summary: 0 OK, 0 warning(s), 1 failure(s).
   (no Endpoints object, or one with no addresses) fails — its traffic
   has nowhere to go. Needs `--endpoints` alongside `--services`.
   ExternalName Services and Services without a selector are skipped.
+- **PersistentVolumeClaims** — a claim that is not Bound: Pending warns
+  (no storage provisioned yet, so pods mounting it cannot start),
+  Lost fails (its volume is gone). Needs `--pvcs`.
 
 ## Development
 
