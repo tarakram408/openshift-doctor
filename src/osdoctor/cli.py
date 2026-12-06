@@ -3,7 +3,8 @@
 Two ways to feed it data:
   1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
                --deployments deployments.yaml \
-               --services services.yaml --endpoints endpoints.yaml
+               --services services.yaml --endpoints endpoints.yaml \
+               --pvcs pvcs.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
      (runs `oc get ... -o yaml` for you; `oc` must be logged in already)
@@ -28,6 +29,7 @@ _KINDS = {
     "deployments": "deployments --all-namespaces",
     "services": "services --all-namespaces",
     "endpoints": "endpoints --all-namespaces",
+    "pvcs": "persistentvolumeclaims --all-namespaces",
 }
 
 
@@ -62,6 +64,9 @@ def main(argv=None):
         "--endpoints", help="YAML file from `oc get endpoints -A -o yaml`"
     )
     parser.add_argument(
+        "--pvcs", help="YAML file from `oc get pvc -A -o yaml`"
+    )
+    parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"
     )
     parser.add_argument("--version", action="version", version=__version__)
@@ -87,6 +92,8 @@ def main(argv=None):
             docs["services"] = _load_file(args.services)
         if args.endpoints:
             docs["endpoints"] = _load_file(args.endpoints)
+        if args.pvcs:
+            docs["pvcs"] = _load_file(args.pvcs)
 
     if not docs:
         parser.print_help()
