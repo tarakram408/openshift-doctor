@@ -307,9 +307,152 @@ def check_pvcs(pvcs_doc):
     return findings
 
 
+def check_jobs(jobs_doc):
+    """Jobs should complete; a failed or stalled Job needs a human.
+
+    A Job whose Failed condition is True has given up (usually after
+    exhausting its backoff limit) and fails the check. Failed pods on a
+    Job that has not completed yet warn — it may still recover, but
+    someone should look at the pod logs. A Job with no active pods that
+    has not reached its completion count warns too: nothing is running
+    it and nothing will finish it. Suspended Jobs warn rather than
+    fail, since suspending is sometimes deliberate. A completed Job is
+    healthy even if some of its pods failed along the way.
+    """
+    findings = []
+    jobs = _as_list(jobs_doc, "Job")
+    if not jobs:
+        return findings
+    for job in jobs:
+        meta = job.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        spec = job.get("spec", {}) or {}
+        status = job.get("status", {}) or {}
+        conditions = {
+            c.get("type"): c for c in status.get("conditions", []) or []
+        }
+        failed_cond = conditions.get("Failed", {})
+        if failed_cond.get("status") == "True":
+            detail = failed_cond.get("reason") or failed_cond.get("message")
+            suffix = f" ({detail})" if detail else ""
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "jobs",
+                    f"Job {name} has failed{suffix}. Check its pod "
+                    "logs; it will not retry on its own.",
+                )
+            )
+            continue
+        if conditions.get("Complete", {}).get("status") == "True":
+            continue
+        if spec.get("suspend"):
+            findings.append(
+                Finding(
+                    "WARN",
+                    "jobs",
+                    f"Job {name} is suspended — it will not run until "
+                    "someone unsuspends it.",
+                )
+            )
+            continue
+        failed_pods = status.get("failed", 0) or 0
+        if failed_pods:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "jobs",
+                    f"Job {name} has {failed_pods} failed pod(s) and "
+                    "has not completed yet. Check the pod logs before "
+                    "it exhausts its backoff limit.",
+                )
+            )
+            continue
+        completions = spec.get("completions", 1) or 1
+        succeeded = status.get("succeeded", 0) or 0
+        active = status.get("active", 0) or 0
+        if succeeded < completions and not active:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "jobs",
+                    f"Job {name} has not completed ({succeeded} of "
+                    f"{completions} completion(s)) and has no active "
+                    "pods — nothing is running it. Check for scheduling "
+                    "or image-pull problems on its pods.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding("OK", "jobs", f"All {len(jobs)} job(s) completed or running.")
+        )
+    return findings
+
+
+def check_cronjobs(cronjobs_doc):
+    """CronJobs should be scheduling and succeeding on schedule.
+
+    A suspended CronJob will never run until unsuspended. One with no
+    lastScheduleTime has never fired — fine for a brand-new CronJob,
+    a problem for one older than its schedule. One that has been
+    scheduled but has no lastSuccessfulTime and no job currently
+    running has only ever failed.
+    """
+    findings = []
+    cronjobs = _as_list(cronjobs_doc, "CronJob")
+    if not cronjobs:
+        return findings
+    for cronjob in cronjobs:
+        meta = cronjob.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        spec = cronjob.get("spec", {}) or {}
+        status = cronjob.get("status", {}) or {}
+        if spec.get("suspend"):
+            findings.append(
+                Finding(
+                    "WARN",
+                    "cronjobs",
+                    f"CronJob {name} is suspended — it will not run on "
+                    f"its schedule ({spec.get('schedule', '?')}) until "
+                    "someone unsuspends it.",
+                )
+            )
+            continue
+        if not status.get("lastScheduleTime"):
+            findings.append(
+                Finding(
+                    "WARN",
+                    "cronjobs",
+                    f"CronJob {name} has never been scheduled yet. If "
+                    "it is older than its schedule "
+                    f"({spec.get('schedule', '?')}), check why it is "
+                    "not firing.",
+                )
+            )
+            continue
+        if not status.get("lastSuccessfulTime") and not status.get("active"):
+            findings.append(
+                Finding(
+                    "WARN",
+                    "cronjobs",
+                    f"CronJob {name} has been scheduled but has never "
+                    "succeeded. Check the logs of its most recent job.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding(
+                "OK",
+                "cronjobs",
+                f"All {len(cronjobs)} cronjob(s) scheduling and succeeding.",
+            )
+        )
+    return findings
+
+
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
-    'deployments', 'services', 'endpoints', 'pvcs'."""
+    'deployments', 'services', 'endpoints', 'pvcs', 'jobs', 'cronjobs'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -323,6 +466,10 @@ def run_all(docs):
         findings += check_services(docs["services"], docs.get("endpoints"))
     if "pvcs" in docs:
         findings += check_pvcs(docs["pvcs"])
+    if "jobs" in docs:
+        findings += check_jobs(docs["jobs"])
+    if "cronjobs" in docs:
+        findings += check_cronjobs(docs["cronjobs"])
     return findings
 
 

@@ -4,7 +4,7 @@ Two ways to feed it data:
   1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
                --deployments deployments.yaml \
                --services services.yaml --endpoints endpoints.yaml \
-               --pvcs pvcs.yaml
+               --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
      (runs `oc get ... -o yaml` for you; `oc` must be logged in already)
@@ -30,6 +30,8 @@ _KINDS = {
     "services": "services --all-namespaces",
     "endpoints": "endpoints --all-namespaces",
     "pvcs": "persistentvolumeclaims --all-namespaces",
+    "jobs": "jobs --all-namespaces",
+    "cronjobs": "cronjobs --all-namespaces",
 }
 
 
@@ -67,6 +69,12 @@ def main(argv=None):
         "--pvcs", help="YAML file from `oc get pvc -A -o yaml`"
     )
     parser.add_argument(
+        "--jobs", help="YAML file from `oc get jobs -A -o yaml`"
+    )
+    parser.add_argument(
+        "--cronjobs", help="YAML file from `oc get cronjobs -A -o yaml`"
+    )
+    parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"
     )
     parser.add_argument("--version", action="version", version=__version__)
@@ -94,6 +102,10 @@ def main(argv=None):
             docs["endpoints"] = _load_file(args.endpoints)
         if args.pvcs:
             docs["pvcs"] = _load_file(args.pvcs)
+        if args.jobs:
+            docs["jobs"] = _load_file(args.jobs)
+        if args.cronjobs:
+            docs["cronjobs"] = _load_file(args.cronjobs)
 
     if not docs:
         parser.print_help()
