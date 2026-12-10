@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: List
+items:
+  - metadata:
+      name: db-migrate
+      namespace: prod
+    spec:
+      completions: 1
+      backoffLimit: 3
+    status:
+      succeeded: 1
+      conditions:
+        - type: Complete
+          status: "True"
+  - metadata:
+      name: report-export
+      namespace: prod
+    spec:
+      completions: 1
+      backoffLimit: 2
+    status:
+      failed: 3
+      conditions:
+        - type: Failed
+          status: "True"
+          reason: BackoffLimitExceeded
+          message: Job has reached the specified backoff limit
