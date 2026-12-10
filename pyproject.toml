@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openshift-doctor"
-version = "0.3.0"
+version = "0.4.0"
 description = "Plain-English health checks for OpenShift and Kubernetes clusters, from saved 'oc'/'kubectl' output or a live cluster."
 readme = "README.md"
 requires-python = ">=3.9"

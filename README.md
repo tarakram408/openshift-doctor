@@ -34,11 +34,13 @@ oc get deployments -A -o yaml > deployments.yaml
 oc get services -A -o yaml > services.yaml
 oc get endpoints -A -o yaml > endpoints.yaml
 oc get pvc -A -o yaml > pvcs.yaml
+oc get jobs -A -o yaml > jobs.yaml
+oc get cronjobs -A -o yaml > cronjobs.yaml
 
 osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
   --deployments deployments.yaml \
   --services services.yaml --endpoints endpoints.yaml \
-  --pvcs pvcs.yaml
+  --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -84,6 +86,19 @@ osdoctor --pvcs examples/sample-pvcs.yaml
 Summary: 0 OK, 1 warning(s), 0 failure(s).
 ```
 
+The Jobs and CronJobs checks need their own files:
+
+```bash
+osdoctor --jobs examples/sample-jobs.yaml --cronjobs examples/sample-cronjobs.yaml
+```
+
+```
+[FAIL] (jobs) Job prod/report-export has failed (BackoffLimitExceeded). Check its pod logs; it will not retry on its own.
+[WARN] (cronjobs) CronJob prod/weekly-cleanup is suspended — it will not run on its schedule (0 3 * * 0) until someone unsuspends it.
+
+Summary: 0 OK, 1 warning(s), 1 failure(s).
+```
+
 ## What it checks
 
 - **Nodes** — Ready status, plus Disk / Memory / PID pressure.
@@ -100,6 +115,13 @@ Summary: 0 OK, 1 warning(s), 0 failure(s).
 - **PersistentVolumeClaims** — a claim that is not Bound: Pending warns
   (no storage provisioned yet, so pods mounting it cannot start),
   Lost fails (its volume is gone). Needs `--pvcs`.
+- **Jobs** — a Job whose Failed condition is True fails (it gave up,
+  usually at its backoff limit); failed pods on an unfinished Job,
+  a stalled Job with no active pods, and a suspended Job warn.
+  Needs `--jobs`.
+- **CronJobs** — a suspended CronJob, one that has never been
+  scheduled, and one that has been scheduled but never succeeded
+  warn. Needs `--cronjobs`.
 
 ## Development
 

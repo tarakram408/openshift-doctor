@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- New checks: **Jobs failing or never completing** and **CronJobs not
+  running on schedule** — a Job whose Failed condition is True fails
+  (with its reason, e.g. BackoffLimitExceeded); failed pods on an
+  unfinished Job, a stalled Job with no active pods, and a suspended
+  Job warn. A suspended CronJob, one that has never been scheduled,
+  and one that has been scheduled but never succeeded warn.
+- New `--jobs` and `--cronjobs` CLI options; `--live` mode now fetches
+  both.
+- Added `examples/sample-jobs.yaml` and `examples/sample-cronjobs.yaml`.
+
+## 0.3.0
+
 - New check: **PersistentVolumeClaims not Bound** — flags claims stuck
   Pending (WARN: no storage provisioned yet, so pods mounting the
   claim cannot start) or Lost (FAIL: the volume is gone). Claims with
