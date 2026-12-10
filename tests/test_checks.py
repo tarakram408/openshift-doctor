@@ -275,3 +275,159 @@ def test_pvcs_via_run_all():
     docs = {"pvcs": {"items": [_pvc("data", "Pending"), _pvc("logs")]}}
     findings = run_all(docs)
     assert [f.severity for f in findings] == ["WARN"]
+
+
+from osdoctor.checks import check_cronjobs, check_jobs
+
+
+def _job(name, conditions=None, succeeded=0, failed=0, active=0,
+         completions=1, suspend=False):
+    spec = {"completions": completions}
+    if suspend:
+        spec["suspend"] = True
+    status = {"succeeded": succeeded, "failed": failed, "active": active}
+    if conditions:
+        status["conditions"] = conditions
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": spec,
+        "status": status,
+    }
+
+
+def test_jobs_completed_and_running_healthy():
+    doc = {"items": [
+        _job("migrate", [{"type": "Complete", "status": "True"}], succeeded=1),
+        _job("export", active=1),
+    ]}
+    assert [f.severity for f in check_jobs(doc)] == ["OK"]
+
+
+def test_job_failed_condition_fails_with_reason():
+    doc = {"items": [_job(
+        "export",
+        [{"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"}],
+        failed=3,
+    )]}
+    findings = check_jobs(doc)
+    assert any(
+        f.severity == "FAIL"
+        and "prod/export" in f.message
+        and "BackoffLimitExceeded" in f.message
+        for f in findings
+    )
+
+
+def test_job_completed_despite_failed_pods_ok():
+    doc = {"items": [_job(
+        "migrate", [{"type": "Complete", "status": "True"}],
+        succeeded=1, failed=2,
+    )]}
+    assert [f.severity for f in check_jobs(doc)] == ["OK"]
+
+
+def test_job_failed_pods_not_completed_warns():
+    doc = {"items": [_job("export", failed=1, active=1)]}
+    findings = check_jobs(doc)
+    assert any(
+        f.severity == "WARN" and "1 failed pod" in f.message for f in findings
+    )
+
+
+def test_job_stalled_no_active_pods_warns():
+    doc = {"items": [_job("export")]}
+    findings = check_jobs(doc)
+    assert any(
+        f.severity == "WARN" and "no active pods" in f.message for f in findings
+    )
+
+
+def test_job_suspended_warns():
+    doc = {"items": [_job("export", suspend=True)]}
+    findings = check_jobs(doc)
+    assert any(
+        f.severity == "WARN" and "suspended" in f.message for f in findings
+    )
+
+
+def test_jobs_empty_input_skipped():
+    assert check_jobs({"items": []}) == []
+
+
+def test_jobs_single_object_doc():
+    job = _job("export", [{"type": "Failed", "status": "True"}], failed=3)
+    job["kind"] = "Job"
+    assert [f.severity for f in check_jobs(job)] == ["FAIL"]
+
+
+def _cronjob(name, schedule="0 2 * * *", suspend=False,
+             last_schedule="2026-12-10T02:00:00Z",
+             last_success="2026-12-10T02:04:31Z", active=None):
+    spec = {"schedule": schedule}
+    if suspend:
+        spec["suspend"] = True
+    status = {}
+    if last_schedule:
+        status["lastScheduleTime"] = last_schedule
+    if last_success:
+        status["lastSuccessfulTime"] = last_success
+    if active:
+        status["active"] = active
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": spec,
+        "status": status,
+    }
+
+
+def test_cronjobs_healthy():
+    doc = {"items": [_cronjob("backup"), _cronjob("cleanup")]}
+    assert [f.severity for f in check_cronjobs(doc)] == ["OK"]
+
+
+def test_cronjob_suspended_warns():
+    doc = {"items": [_cronjob("backup", suspend=True)]}
+    findings = check_cronjobs(doc)
+    assert any(
+        f.severity == "WARN" and "suspended" in f.message for f in findings
+    )
+
+
+def test_cronjob_never_scheduled_warns():
+    doc = {"items": [_cronjob("backup", last_schedule=None, last_success=None)]}
+    findings = check_cronjobs(doc)
+    assert any(
+        f.severity == "WARN" and "never been scheduled" in f.message
+        for f in findings
+    )
+
+
+def test_cronjob_scheduled_never_succeeded_warns():
+    doc = {"items": [_cronjob("backup", last_success=None)]}
+    findings = check_cronjobs(doc)
+    assert any(
+        f.severity == "WARN" and "never succeeded" in f.message
+        for f in findings
+    )
+
+
+def test_cronjob_first_run_still_active_ok():
+    doc = {"items": [_cronjob(
+        "backup", last_success=None, active=[{"name": "backup-123"}],
+    )]}
+    assert [f.severity for f in check_cronjobs(doc)] == ["OK"]
+
+
+def test_cronjobs_empty_input_skipped():
+    assert check_cronjobs({"items": []}) == []
+
+
+def test_jobs_and_cronjobs_via_run_all():
+    docs = {
+        "jobs": {"items": [_job(
+            "export", [{"type": "Failed", "status": "True"}], failed=3,
+        )]},
+        "cronjobs": {"items": [_cronjob("backup", suspend=True)]},
+    }
+    findings = run_all(docs)
+    assert [f.severity for f in findings] == ["FAIL", "WARN"]
