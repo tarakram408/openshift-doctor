@@ -5,6 +5,7 @@ returns a list of Finding objects. No cluster access happens here, which
 keeps every check unit-testable offline.
 """
 
+import re
 from dataclasses import dataclass
 
 
@@ -450,6 +451,168 @@ def check_cronjobs(cronjobs_doc):
     return findings
 
 
+_QUANTITY_RE = re.compile(r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)([a-zA-Z]{0,2})$")
+_QUANTITY_MULTIPLIERS = {
+    "": 1.0,
+    "n": 1e-9,
+    "u": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "K": 1e3,
+    "M": 1e6,
+    "G": 1e9,
+    "T": 1e12,
+    "P": 1e15,
+    "E": 1e18,
+    "Ki": 1024.0,
+    "Mi": 1024.0**2,
+    "Gi": 1024.0**3,
+    "Ti": 1024.0**4,
+    "Pi": 1024.0**5,
+    "Ei": 1024.0**6,
+}
+
+
+def _parse_quantity(value):
+    """Parse a Kubernetes resource quantity ('500m', '2', '512Mi', '4Gi').
+
+    Returns a float in base units (cores for CPU, bytes for memory), or
+    None if the value cannot be understood.
+    """
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    match = _QUANTITY_RE.match(value.strip())
+    if not match:
+        return None
+    multiplier = _QUANTITY_MULTIPLIERS.get(match.group(2))
+    if multiplier is None:
+        return None
+    return float(match.group(1)) * multiplier
+
+
+def _pod_requests(pod):
+    """Effective CPU/memory requests for one pod, in base units.
+
+    Kubernetes schedules a pod on the larger of (the sum of its app
+    containers) and (its largest init container), plus any pod
+    overhead — so that is what counts against the node.
+    """
+    spec = pod.get("spec", {}) or {}
+
+    def requests_of(container):
+        req = (container.get("resources", {}) or {}).get("requests", {}) or {}
+        return {
+            resource: _parse_quantity(req.get(resource)) or 0.0
+            for resource in ("cpu", "memory")
+        }
+
+    totals = {"cpu": 0.0, "memory": 0.0}
+    for container in spec.get("containers", []) or []:
+        req = requests_of(container)
+        for resource in totals:
+            totals[resource] += req[resource]
+    for container in spec.get("initContainers", []) or []:
+        req = requests_of(container)
+        for resource in totals:
+            totals[resource] = max(totals[resource], req[resource])
+    overhead = spec.get("overhead", {}) or {}
+    for resource in totals:
+        totals[resource] += _parse_quantity(overhead.get(resource)) or 0.0
+    return totals
+
+
+def check_node_capacity(nodes_doc, pods_doc=None):
+    """Warn when a node's promised CPU/memory nearly fills the node.
+
+    Sums the resource *requests* of every non-terminal pod scheduled
+    on each node and compares them with the node's allocatable CPU and
+    memory. Requests are what the scheduler reserves, so a node at
+    90%+ has almost no room for new pods (WARN), and one over 100%
+    is overcommitted — usually because allocatable shrank or requests
+    were raised after scheduling (FAIL). Needs both nodes and pods
+    data; nodes without allocatable figures are skipped quietly.
+    """
+    nodes = _as_list(nodes_doc, "Node")
+    if not nodes:
+        return []
+    if pods_doc is None:
+        return [
+            Finding(
+                "WARN",
+                "capacity",
+                "Nodes supplied but no pods data — pass --pods "
+                "(from `oc get pods -A -o yaml`) alongside --nodes "
+                "to check node capacity against allocated requests.",
+            )
+        ]
+    allocated = {}
+    for pod in _as_list(pods_doc, "Pod"):
+        spec = pod.get("spec", {}) or {}
+        node_name = spec.get("nodeName")
+        phase = (pod.get("status", {}) or {}).get("phase")
+        if not node_name or phase in ("Succeeded", "Failed"):
+            continue  # Unscheduled or finished pods reserve nothing.
+        totals = allocated.setdefault(node_name, {"cpu": 0.0, "memory": 0.0})
+        requests = _pod_requests(pod)
+        for resource in totals:
+            totals[resource] += requests[resource]
+
+    findings = []
+    checked = 0
+    for node in nodes:
+        name = node.get("metadata", {}).get("name", "<unknown>")
+        status = node.get("status", {}) or {}
+        allocatable = status.get("allocatable") or status.get("capacity") or {}
+        totals = allocated.get(name, {"cpu": 0.0, "memory": 0.0})
+        node_checked = False
+        for resource, label, fmt in (
+            ("cpu", "CPU", lambda v: f"{v:.2f} cores"),
+            ("memory", "memory", lambda v: f"{v / 1024**3:.1f} Gi"),
+        ):
+            capacity = _parse_quantity(allocatable.get(resource))
+            if not capacity:
+                continue
+            node_checked = True
+            ratio = totals[resource] / capacity
+            if ratio > 1.0:
+                findings.append(
+                    Finding(
+                        "FAIL",
+                        "capacity",
+                        f"Node {name} is overcommitted on {label}: pods "
+                        f"request {fmt(totals[resource])} of "
+                        f"{fmt(capacity)} allocatable "
+                        f"({ratio:.0%}). Lower some requests or add "
+                        "capacity before pods start failing to schedule.",
+                    )
+                )
+            elif ratio >= 0.9:
+                findings.append(
+                    Finding(
+                        "WARN",
+                        "capacity",
+                        f"Node {name} has almost no {label} headroom: "
+                        f"pods request {fmt(totals[resource])} of "
+                        f"{fmt(capacity)} allocatable ({ratio:.0%}). "
+                        "New pods may not schedule here.",
+                    )
+                )
+        if node_checked:
+            checked += 1
+    if not findings and checked:
+        findings.append(
+            Finding(
+                "OK",
+                "capacity",
+                f"All {checked} node(s) have CPU and memory headroom "
+                "against allocated requests.",
+            )
+        )
+    return findings
+
+
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
     'deployments', 'services', 'endpoints', 'pvcs', 'jobs', 'cronjobs'."""
@@ -470,6 +633,8 @@ def run_all(docs):
         findings += check_jobs(docs["jobs"])
     if "cronjobs" in docs:
         findings += check_cronjobs(docs["cronjobs"])
+    if "nodes" in docs and "pods" in docs:
+        findings += check_node_capacity(docs["nodes"], docs["pods"])
     return findings
 
 
