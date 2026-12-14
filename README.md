@@ -99,6 +99,22 @@ osdoctor --jobs examples/sample-jobs.yaml --cronjobs examples/sample-cronjobs.ya
 Summary: 0 OK, 1 warning(s), 1 failure(s).
 ```
 
+The node-capacity check runs automatically whenever both `--nodes` and
+`--pods` are supplied (including `--live`):
+
+```bash
+osdoctor --nodes examples/sample-capacity-nodes.yaml --pods examples/sample-capacity-pods.yaml
+```
+
+```
+[OK] (nodes) All 1 node(s) Ready, no pressure.
+[OK] (pods) All 2 pod(s) look healthy.
+[WARN] (capacity) Node worker-1 has almost no CPU headroom: pods request 3.80 cores of 4.00 cores allocatable (95%). New pods may not schedule here.
+[FAIL] (capacity) Node worker-1 is overcommitted on memory: pods request 18.0 Gi of 16.0 Gi allocatable (112%). Lower some requests or add capacity before pods start failing to schedule.
+
+Summary: 2 OK, 1 warning(s), 1 failure(s).
+```
+
 ## What it checks
 
 - **Nodes** — Ready status, plus Disk / Memory / PID pressure.
@@ -122,6 +138,12 @@ Summary: 0 OK, 1 warning(s), 1 failure(s).
 - **CronJobs** — a suspended CronJob, one that has never been
   scheduled, and one that has been scheduled but never succeeded
   warn. Needs `--cronjobs`.
+- **Node capacity** — the CPU/memory *requests* of the pods scheduled
+  on each node vs. the node's allocatable CPU/memory: 90%+ promised
+  warns (almost no room for new pods), over 100% fails
+  (overcommitted). Init containers count at their peak, finished and
+  unscheduled pods reserve nothing. Runs when both `--nodes` and
+  `--pods` are supplied.
 
 ## Development
 

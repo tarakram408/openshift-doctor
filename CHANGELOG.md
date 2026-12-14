@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- New check: **Node capacity vs allocated requests** — sums the
+  CPU/memory requests of the pods scheduled on each node (init
+  containers count at their peak; finished and unscheduled pods
+  reserve nothing) and compares them with the node's allocatable
+  CPU/memory: 90%+ promised warns, over 100% (overcommitted) fails.
+  Runs automatically when both `--nodes` and `--pods` are supplied,
+  including `--live`.
+- Added `examples/sample-capacity-nodes.yaml` and
+  `examples/sample-capacity-pods.yaml`.
+
+## 0.4.0
+
 - New checks: **Jobs failing or never completing** and **CronJobs not
   running on schedule** — a Job whose Failed condition is True fails
   (with its reason, e.g. BackoffLimitExceeded); failed pods on an
