@@ -431,3 +431,107 @@ def test_jobs_and_cronjobs_via_run_all():
     }
     findings = run_all(docs)
     assert [f.severity for f in findings] == ["FAIL", "WARN"]
+
+
+from osdoctor.checks import check_node_capacity
+
+
+def _capacity_node(name, cpu="4", memory="16Gi"):
+    return {
+        "metadata": {"name": name},
+        "status": {"allocatable": {"cpu": cpu, "memory": memory}},
+    }
+
+
+def _scheduled_pod(name, node="worker-1", cpu="500m", memory="1Gi",
+                   phase="Running", init_cpu=None):
+    spec = {
+        "nodeName": node,
+        "containers": [{
+            "name": "app",
+            "resources": {"requests": {"cpu": cpu, "memory": memory}},
+        }],
+    }
+    if init_cpu:
+        spec["initContainers"] = [{
+            "name": "init",
+            "resources": {"requests": {"cpu": init_cpu, "memory": "256Mi"}},
+        }]
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": spec,
+        "status": {"phase": phase},
+    }
+
+
+def test_capacity_with_headroom_ok():
+    nodes = {"items": [_capacity_node("worker-1")]}
+    pods = {"items": [_scheduled_pod("a"), _scheduled_pod("b")]}
+    assert [f.severity for f in check_node_capacity(nodes, pods)] == ["OK"]
+
+
+def test_capacity_cpu_nearly_full_warns():
+    nodes = {"items": [_capacity_node("worker-1", cpu="4")]}
+    pods = {"items": [_scheduled_pod("a", cpu="3800m")]}
+    findings = check_node_capacity(nodes, pods)
+    assert any(
+        f.severity == "WARN" and "worker-1" in f.message and "95%" in f.message
+        for f in findings
+    )
+
+
+def test_capacity_memory_overcommitted_fails():
+    nodes = {"items": [_capacity_node("worker-1", memory="16Gi")]}
+    pods = {"items": [
+        _scheduled_pod("a", memory="10Gi"),
+        _scheduled_pod("b", memory="8Gi"),
+    ]}
+    findings = check_node_capacity(nodes, pods)
+    assert any(
+        f.severity == "FAIL" and "overcommitted on memory" in f.message
+        for f in findings
+    )
+
+
+def test_capacity_ignores_terminal_and_unscheduled_pods():
+    nodes = {"items": [_capacity_node("worker-1", cpu="4")]}
+    done = _scheduled_pod("done", cpu="4", phase="Succeeded")
+    pending = _scheduled_pod("pending", cpu="4", phase="Pending")
+    del pending["spec"]["nodeName"]
+    pods = {"items": [done, pending]}
+    assert [f.severity for f in check_node_capacity(nodes, pods)] == ["OK"]
+
+
+def test_capacity_init_container_counts_at_its_peak():
+    # App containers ask for 1 core, but the init container peaks at
+    # 3.8 cores — that peak is what the scheduler reserves.
+    nodes = {"items": [_capacity_node("worker-1", cpu="4")]}
+    pods = {"items": [_scheduled_pod("a", cpu="1", init_cpu="3800m")]}
+    findings = check_node_capacity(nodes, pods)
+    assert any(f.severity == "WARN" and "95%" in f.message for f in findings)
+
+
+def test_capacity_without_pods_data_warns():
+    nodes = {"items": [_capacity_node("worker-1")]}
+    findings = check_node_capacity(nodes)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "no pods data" in findings[0].message
+
+
+def test_capacity_node_without_allocatable_skipped():
+    nodes = {"items": [{"metadata": {"name": "worker-1"}, "status": {}}]}
+    pods = {"items": [_scheduled_pod("a", cpu="99")]}
+    assert check_node_capacity(nodes, pods) == []
+
+
+def test_capacity_via_run_all():
+    node = _capacity_node("worker-1", cpu="4")
+    node["status"]["conditions"] = [{"type": "Ready", "status": "True"}]
+    docs = {
+        "nodes": {"items": [node]},
+        "pods": {"items": [_scheduled_pod("a", cpu="3800m")]},
+    }
+    findings = run_all(docs)
+    assert any(
+        f.check == "capacity" and f.severity == "WARN" for f in findings
+    )
