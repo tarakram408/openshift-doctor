@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Clearer input errors: a missing file, malformed YAML (with line and
+  column), a multi-document file, an empty file, or plain table output
+  passed instead of `-o yaml` now produces a plain-English error naming
+  the flag and file, plus the `oc get ... -o yaml` command to
+  regenerate it, and exits with code 2 — instead of a Python traceback.
+- README: new Troubleshooting section (exit codes 0/1/2, the input
+  errors above, why a check may not run, file mode vs `--live`).
+
+## 0.5.0 — 2026-12-14
+
 - New check: **Node capacity vs allocated requests** — sums the
   CPU/memory requests of the pods scheduled on each node (init
   containers count at their peak; finished and unscheduled pods

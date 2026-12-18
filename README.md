@@ -145,6 +145,41 @@ Summary: 2 OK, 1 warning(s), 1 failure(s).
   unscheduled pods reserve nothing. Runs when both `--nodes` and
   `--pods` are supplied.
 
+## Troubleshooting
+
+**Exit codes.** `0` means no FAILs (warnings may still be present),
+`1` means at least one FAIL was found, and `2` means the input itself
+could not be read — so a script can tell "the cluster is unhealthy"
+apart from "the check never ran".
+
+**"could not parse … file: it is not valid YAML".** The file is
+truncated, or it captured an `oc` error message instead of YAML (for
+example, `oc get pods -A -o yaml > pods.yaml` run while logged out).
+The error names the line and column; regenerate the file with the
+command it prints.
+
+**"does not look like `oc get -o yaml` output".** Plain table output
+(`oc get nodes` without `-o yaml`) cannot be checked. Re-save with
+`-o yaml`; a single object (`oc get node worker-0 -o yaml`) works too,
+not just the `List` form.
+
+**"is empty".** The saved file has nothing in it — usually the `oc`
+command failed before writing. Regenerate it and check `oc` itself
+succeeded.
+
+**A check did not run.** Checks only run on the data you pass: the
+services check needs `--endpoints` alongside `--services`, and the
+node-capacity check needs both `--nodes` and `--pods`. Passing one
+half of a pair warns instead of guessing. In `--live` mode everything
+is fetched for you, but a kind that cannot be fetched (for example,
+cluster operators on plain Kubernetes) is reported as a warning and
+skipped.
+
+**File mode or `--live`?** File mode works offline and on a snapshot
+someone else captured — handy for a support bundle or a cluster you
+cannot reach. `--live` is the same checks against the cluster `oc` is
+currently logged in to, with nothing to save first.
+
 ## Development
 
 ```bash
@@ -153,7 +188,7 @@ python -m pytest tests/
 ```
 
 The checks themselves are pure functions over parsed YAML, so every rule is
-unit-tested offline in `tests/test_checks.py`. Contributions welcome — new
+unit-tested offline in `tests/`. Contributions welcome — new
 checks are just a function that takes a parsed document and returns
 `Finding` objects.
 
