@@ -62,6 +62,39 @@ osdoctor --nodes examples/sample-nodes.yaml --pods examples/sample-pods.yaml
 Summary: 0 OK, 1 warning(s), 1 failure(s).
 ```
 
+The cluster-operator check (OpenShift only) needs its own file:
+
+```bash
+osdoctor --operators examples/sample-operators.yaml
+```
+
+```
+[WARN] (operators) Operator ingress is Degraded.
+[FAIL] (operators) Operator monitoring is not Available.
+
+Summary: 0 OK, 1 warning(s), 1 failure(s).
+```
+
+An operator that is Available but Degraded warns — it is still
+serving, but something is wrong underneath. One that is not
+Available fails. On plain Kubernetes there are no cluster
+operators, so this check is skipped quietly.
+
+The deployments check needs its own file:
+
+```bash
+osdoctor --deployments examples/sample-deployments.yaml
+```
+
+```
+[FAIL] (deployments) Deployment prod/billing has 0 of 2 replica(s) available.
+
+Summary: 0 OK, 0 warning(s), 1 failure(s).
+```
+
+Zero available replicas fails; some but not all available warns,
+and a deployment deliberately scaled to zero is skipped.
+
 The services check needs its own pair of files:
 
 ```bash
