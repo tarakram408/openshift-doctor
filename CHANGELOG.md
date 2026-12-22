@@ -9,6 +9,10 @@
   regenerate it, and exits with code 2 — instead of a Python traceback.
 - README: new Troubleshooting section (exit codes 0/1/2, the input
   errors above, why a check may not run, file mode vs `--live`).
+- Added `examples/sample-operators.yaml` (one healthy, one Degraded,
+  one not Available cluster operator) and README walkthroughs for
+  the cluster-operator and deployments checks, so every check now
+  has a runnable bundled example.
 
 ## 0.5.0 — 2026-12-14
 
