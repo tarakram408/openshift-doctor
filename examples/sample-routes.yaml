@@ -1,0 +1,43 @@
+apiVersion: route.openshift.io/v1
+kind: List
+items:
+  - metadata:
+      name: web
+      namespace: prod
+    spec:
+      host: web-prod.apps.example.com
+      to:
+        kind: Service
+        name: web
+    status:
+      ingress:
+        - host: web-prod.apps.example.com
+          routerName: default
+          conditions:
+            - type: Admitted
+              status: "True"
+  - metadata:
+      name: shop
+      namespace: prod
+    spec:
+      host: shop.example.com
+      to:
+        kind: Service
+        name: shop
+    status:
+      ingress:
+        - host: shop.example.com
+          routerName: default
+          conditions:
+            - type: Admitted
+              status: "False"
+              reason: HostAlreadyClaimed
+  - metadata:
+      name: reports
+      namespace: prod
+    spec:
+      host: reports-prod.apps.example.com
+      to:
+        kind: Service
+        name: reports
+    status: {}
