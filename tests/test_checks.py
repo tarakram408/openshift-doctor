@@ -535,3 +535,100 @@ def test_capacity_via_run_all():
     assert any(
         f.check == "capacity" and f.severity == "WARN" for f in findings
     )
+
+
+from osdoctor.checks import check_routes
+
+
+def _route(name, host=None, ingress="admitted"):
+    spec = {"to": {"kind": "Service", "name": name}}
+    if host:
+        spec["host"] = host
+    route = {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": spec,
+        "status": {},
+    }
+    if ingress == "admitted":
+        route["status"]["ingress"] = [{
+            "host": host or f"{name}-prod.apps.example.com",
+            "routerName": "default",
+            "conditions": [{"type": "Admitted", "status": "True"}],
+        }]
+    elif ingress == "rejected":
+        route["status"]["ingress"] = [{
+            "host": host or f"{name}-prod.apps.example.com",
+            "routerName": "default",
+            "conditions": [{
+                "type": "Admitted",
+                "status": "False",
+                "reason": "HostAlreadyClaimed",
+            }],
+        }]
+    elif ingress == "pending":
+        route["status"]["ingress"] = [{
+            "host": host or f"{name}-prod.apps.example.com",
+            "routerName": "default",
+            "conditions": [],
+        }]
+    # ingress == "none" leaves status without any ingress entries.
+    return route
+
+
+def test_routes_admitted_healthy():
+    doc = {"items": [_route("web"), _route("api")]}
+    assert [f.severity for f in check_routes(doc)] == ["OK"]
+
+
+def test_route_rejected_fails_with_reason():
+    doc = {"items": [_route("web", host="www.example.com", ingress="rejected")]}
+    findings = check_routes(doc)
+    assert any(
+        f.severity == "FAIL"
+        and "prod/web" in f.message
+        and "www.example.com" in f.message
+        and "HostAlreadyClaimed" in f.message
+        for f in findings
+    )
+
+
+def test_route_admitted_on_one_router_ok():
+    # Rejected by one router but admitted by another: reachable
+    # through the router that admitted it, so no finding.
+    route = _route("web", ingress="rejected")
+    route["status"]["ingress"].append({
+        "host": "web-prod.apps.example.com",
+        "routerName": "internal",
+        "conditions": [{"type": "Admitted", "status": "True"}],
+    })
+    assert [f.severity for f in check_routes({"items": [route]})] == ["OK"]
+
+
+def test_route_without_ingress_warns():
+    doc = {"items": [_route("web", ingress="none")]}
+    findings = check_routes(doc)
+    assert any(
+        f.severity == "WARN" and "not been admitted" in f.message
+        for f in findings
+    )
+
+
+def test_route_ingress_without_admitted_condition_warns():
+    doc = {"items": [_route("web", ingress="pending")]}
+    assert [f.severity for f in check_routes(doc)] == ["WARN"]
+
+
+def test_routes_empty_input_skipped():
+    assert check_routes({"items": []}) == []
+
+
+def test_routes_single_object_doc():
+    route = _route("web", ingress="rejected")
+    route["kind"] = "Route"
+    assert [f.severity for f in check_routes(route)] == ["FAIL"]
+
+
+def test_routes_via_run_all():
+    docs = {"routes": {"items": [_route("web", ingress="rejected")]}}
+    findings = run_all(docs)
+    assert [(f.check, f.severity) for f in findings] == [("routes", "FAIL")]
