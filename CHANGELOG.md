@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-26
+
+- New check: **Routes not admitted** (OpenShift) — a route rejected
+  by every router (`Admitted=False`, commonly `HostAlreadyClaimed`
+  when another route owns the hostname) fails, since its hostname
+  will not serve the application; a route no router has picked up
+  yet warns. Admission on any one router is enough.
+- New `--routes` CLI option; `--live` mode now fetches routes too.
+- Added `examples/sample-routes.yaml`.
 - Clearer input errors: a missing file, malformed YAML (with line and
   column), a multi-document file, an empty file, or plain table output
   passed instead of `-o yaml` now produces a plain-English error naming

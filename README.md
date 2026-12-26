@@ -36,11 +36,13 @@ oc get endpoints -A -o yaml > endpoints.yaml
 oc get pvc -A -o yaml > pvcs.yaml
 oc get jobs -A -o yaml > jobs.yaml
 oc get cronjobs -A -o yaml > cronjobs.yaml
+oc get routes -A -o yaml > routes.yaml
 
 osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
   --deployments deployments.yaml \
   --services services.yaml --endpoints endpoints.yaml \
-  --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml
+  --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml \
+  --routes routes.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -132,6 +134,24 @@ osdoctor --jobs examples/sample-jobs.yaml --cronjobs examples/sample-cronjobs.ya
 Summary: 0 OK, 1 warning(s), 1 failure(s).
 ```
 
+The routes check (OpenShift only) needs its own file:
+
+```bash
+osdoctor --routes examples/sample-routes.yaml
+```
+
+```
+[FAIL] (routes) Route prod/shop (shop.example.com) was not admitted by any router (HostAlreadyClaimed) — its hostname will not serve this application. If the host is already claimed, another route owns it; rename this route's host or remove the conflicting route.
+[WARN] (routes) Route prod/reports (reports-prod.apps.example.com) has not been admitted by any router yet. That is normal for a few seconds after creation; if it stays this way, check that a router is running and can see this namespace.
+
+Summary: 0 OK, 1 warning(s), 1 failure(s).
+```
+
+A route only receives traffic once a router admits it. Rejected by
+every router (often `HostAlreadyClaimed` — another route owns the
+hostname) fails; not picked up by any router yet warns. Admission
+on any one router is enough.
+
 The node-capacity check runs automatically whenever both `--nodes` and
 `--pods` are supplied (including `--live`):
 
@@ -171,6 +191,10 @@ Summary: 2 OK, 1 warning(s), 1 failure(s).
 - **CronJobs** — a suspended CronJob, one that has never been
   scheduled, and one that has been scheduled but never succeeded
   warn. Needs `--cronjobs`.
+- **Routes** (OpenShift) — a route no router admitted: rejected by
+  every router (e.g. `HostAlreadyClaimed`) fails, since its hostname
+  will not serve the application; not yet picked up by any router
+  warns. Admission on any one router is enough. Needs `--routes`.
 - **Node capacity** — the CPU/memory *requests* of the pods scheduled
   on each node vs. the node's allocatable CPU/memory: 90%+ promised
   warns (almost no room for new pods), over 100% fails
