@@ -4,7 +4,8 @@ Two ways to feed it data:
   1. Files:  osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
                --deployments deployments.yaml \
                --services services.yaml --endpoints endpoints.yaml \
-               --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml
+               --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml \
+               --routes routes.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
      (runs `oc get ... -o yaml` for you; `oc` must be logged in already)
@@ -35,6 +36,7 @@ _KINDS = {
     "pvcs": "persistentvolumeclaims --all-namespaces",
     "jobs": "jobs --all-namespaces",
     "cronjobs": "cronjobs --all-namespaces",
+    "routes": "routes --all-namespaces",
 }
 
 
@@ -135,6 +137,9 @@ def main(argv=None):
     )
     parser.add_argument(
         "--cronjobs", help="YAML file from `oc get cronjobs -A -o yaml`"
+    )
+    parser.add_argument(
+        "--routes", help="YAML file from `oc get routes -A -o yaml`"
     )
     parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"

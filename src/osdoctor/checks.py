@@ -451,6 +451,80 @@ def check_cronjobs(cronjobs_doc):
     return findings
 
 
+def check_routes(routes_doc):
+    """OpenShift Routes should be admitted by a router.
+
+    A Route only receives traffic once a router admits it, recorded
+    as an ``Admitted=True`` condition under ``status.ingress`` (one
+    entry per router). Admission on any one router is enough — the
+    route is reachable through that router even if another rejected
+    it. A route every router rejected (``Admitted=False``, commonly
+    ``HostAlreadyClaimed`` when another route owns the hostname)
+    fails: its hostname will not serve this application. A route
+    with no ingress entries at all, or entries carrying no Admitted
+    condition yet, warns — no router has picked it up, which is
+    normal for a few seconds after creation and a problem if it
+    stays that way.
+    """
+    findings = []
+    routes = _as_list(routes_doc, "Route")
+    if not routes:
+        return findings
+    for route in routes:
+        meta = route.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        host = (route.get("spec", {}) or {}).get("host")
+        host_suffix = f" ({host})" if host else ""
+        ingress = (route.get("status", {}) or {}).get("ingress", []) or []
+        admitted = []
+        rejected = []
+        for entry in ingress:
+            for cond in entry.get("conditions", []) or []:
+                if cond.get("type") != "Admitted":
+                    continue
+                if cond.get("status") == "True":
+                    admitted.append(entry)
+                elif cond.get("status") == "False":
+                    rejected.append(cond)
+        if admitted:
+            continue
+        if rejected:
+            detail = rejected[0].get("reason") or rejected[0].get("message")
+            suffix = f" ({detail})" if detail else ""
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "routes",
+                    f"Route {name}{host_suffix} was not admitted by "
+                    f"any router{suffix} — its hostname will not "
+                    "serve this application. If the host is already "
+                    "claimed, another route owns it; rename this "
+                    "route's host or remove the conflicting route.",
+                )
+            )
+        else:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "routes",
+                    f"Route {name}{host_suffix} has not been admitted "
+                    "by any router yet. That is normal for a few "
+                    "seconds after creation; if it stays this way, "
+                    "check that a router is running and can see "
+                    "this namespace.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding(
+                "OK",
+                "routes",
+                f"All {len(routes)} route(s) admitted by a router.",
+            )
+        )
+    return findings
+
+
 _QUANTITY_RE = re.compile(r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)([a-zA-Z]{0,2})$")
 _QUANTITY_MULTIPLIERS = {
     "": 1.0,
@@ -615,7 +689,8 @@ def check_node_capacity(nodes_doc, pods_doc=None):
 
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
-    'deployments', 'services', 'endpoints', 'pvcs', 'jobs', 'cronjobs'."""
+    'deployments', 'services', 'endpoints', 'pvcs', 'jobs', 'cronjobs',
+    'routes'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -633,6 +708,8 @@ def run_all(docs):
         findings += check_jobs(docs["jobs"])
     if "cronjobs" in docs:
         findings += check_cronjobs(docs["cronjobs"])
+    if "routes" in docs:
+        findings += check_routes(docs["routes"])
     if "nodes" in docs and "pods" in docs:
         findings += check_node_capacity(docs["nodes"], docs["pods"])
     return findings
