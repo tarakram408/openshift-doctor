@@ -632,3 +632,91 @@ def test_routes_via_run_all():
     docs = {"routes": {"items": [_route("web", ingress="rejected")]}}
     findings = run_all(docs)
     assert [(f.check, f.severity) for f in findings] == [("routes", "FAIL")]
+
+
+from osdoctor.checks import check_daemonsets
+
+
+def _daemonset(name="log-agent", desired=3, ready=3, updated=3,
+               misscheduled=0, strategy="RollingUpdate"):
+    return {
+        "metadata": {"name": name, "namespace": "prod"},
+        "spec": {"updateStrategy": {"type": strategy}},
+        "status": {
+            "desiredNumberScheduled": desired,
+            "currentNumberScheduled": desired,
+            "numberReady": ready,
+            "numberAvailable": ready,
+            "numberUnavailable": desired - ready,
+            "updatedNumberScheduled": updated,
+            "numberMisscheduled": misscheduled,
+        },
+    }
+
+
+def test_daemonsets_all_ready_healthy():
+    doc = {"items": [_daemonset(), _daemonset("node-exporter")]}
+    assert [f.severity for f in check_daemonsets(doc)] == ["OK"]
+
+
+def test_daemonset_none_ready_fails():
+    doc = {"items": [_daemonset(ready=0, updated=0)]}
+    findings = check_daemonsets(doc)
+    assert any(
+        f.severity == "FAIL" and "prod/log-agent" in f.message
+        and "0 of 3" in f.message
+        for f in findings
+    )
+
+
+def test_daemonset_some_ready_warns():
+    doc = {"items": [_daemonset(ready=2)]}
+    findings = check_daemonsets(doc)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "2 of 3" in findings[0].message
+
+
+def test_daemonset_desired_on_zero_nodes_warns():
+    doc = {"items": [_daemonset(desired=0, ready=0, updated=0)]}
+    findings = check_daemonsets(doc)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "0 nodes" in findings[0].message
+
+
+def test_daemonset_misscheduled_warns():
+    doc = {"items": [_daemonset(misscheduled=1)]}
+    findings = check_daemonsets(doc)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "misscheduled" in findings[0].message
+
+
+def test_daemonset_rollout_not_finished_warns():
+    doc = {"items": [_daemonset(updated=1)]}
+    findings = check_daemonsets(doc)
+    assert [f.severity for f in findings] == ["WARN"]
+    assert "rollout has not finished" in findings[0].message
+
+
+def test_daemonset_ondelete_rollout_not_flagged():
+    # OnDelete pods update only when deleted by hand, so an updated
+    # count behind the desired count is expected, not a stuck rollout.
+    doc = {"items": [_daemonset(updated=1, strategy="OnDelete")]}
+    assert [f.severity for f in check_daemonsets(doc)] == ["OK"]
+
+
+def test_daemonsets_empty_input_skipped():
+    assert check_daemonsets({"items": []}) == []
+
+
+def test_daemonsets_single_object_doc():
+    ds = _daemonset(ready=0, updated=0)
+    ds["kind"] = "DaemonSet"
+    assert [f.severity for f in check_daemonsets(ds)] == ["FAIL"]
+
+
+def test_daemonsets_via_run_all():
+    docs = {"daemonsets": {"items": [_daemonset(ready=2)]}}
+    findings = run_all(docs)
+    assert [(f.check, f.severity) for f in findings] == [
+        ("daemonsets", "WARN")
+    ]
