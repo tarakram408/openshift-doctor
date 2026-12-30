@@ -5,7 +5,7 @@ Two ways to feed it data:
                --deployments deployments.yaml \
                --services services.yaml --endpoints endpoints.yaml \
                --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml \
-               --routes routes.yaml
+               --routes routes.yaml --daemonsets daemonsets.yaml
      (produce them with: oc get nodes -o yaml > nodes.yaml, etc.)
   2. Live:   osdoctor --live
      (runs `oc get ... -o yaml` for you; `oc` must be logged in already)
@@ -37,6 +37,7 @@ _KINDS = {
     "jobs": "jobs --all-namespaces",
     "cronjobs": "cronjobs --all-namespaces",
     "routes": "routes --all-namespaces",
+    "daemonsets": "daemonsets --all-namespaces",
 }
 
 
@@ -140,6 +141,9 @@ def main(argv=None):
     )
     parser.add_argument(
         "--routes", help="YAML file from `oc get routes -A -o yaml`"
+    )
+    parser.add_argument(
+        "--daemonsets", help="YAML file from `oc get daemonsets -A -o yaml`"
     )
     parser.add_argument(
         "--live", action="store_true", help="Query a live cluster with `oc`"

@@ -1,3 +1,3 @@
 """openshift-doctor: plain-English health checks for OpenShift/Kubernetes clusters."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

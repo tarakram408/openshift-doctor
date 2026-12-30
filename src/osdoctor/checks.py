@@ -525,6 +525,107 @@ def check_routes(routes_doc):
     return findings
 
 
+def check_daemonsets(daemonsets_doc):
+    """DaemonSets should have a ready pod on every node they target.
+
+    A DaemonSet usually runs a node agent (logging, monitoring,
+    networking), so a pod missing or not ready on some nodes means
+    those nodes are silently uncovered. Ready on none of the desired
+    nodes fails; ready on only some warns. Pods counted as
+    misscheduled are running on nodes that should no longer run them,
+    which also warns. A DaemonSet desired on zero nodes warns too —
+    its nodeSelector, affinity, or tolerations may match no node at
+    all. Finally, a RollingUpdate DaemonSet whose updated pods lag
+    behind the desired count warns that a rollout has not finished;
+    OnDelete DaemonSets are exempt, since their pods only update
+    when someone deletes them by hand.
+    """
+    findings = []
+    daemonsets = _as_list(daemonsets_doc, "DaemonSet")
+    if not daemonsets:
+        return findings
+    for ds in daemonsets:
+        meta = ds.get("metadata", {})
+        name = f"{meta.get('namespace', '?')}/{meta.get('name', '?')}"
+        spec = ds.get("spec", {}) or {}
+        status = ds.get("status", {}) or {}
+        desired = status.get("desiredNumberScheduled", 0) or 0
+        ready = status.get("numberReady", 0) or 0
+        misscheduled = status.get("numberMisscheduled", 0) or 0
+        if desired == 0:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "daemonsets",
+                    f"DaemonSet {name} is scheduled on 0 nodes — "
+                    "check whether its nodeSelector, affinity, or "
+                    "tolerations match any node.",
+                )
+            )
+        elif ready == 0:
+            findings.append(
+                Finding(
+                    "FAIL",
+                    "daemonsets",
+                    f"DaemonSet {name} has 0 of {desired} pod(s) "
+                    "ready — no targeted node is running it. Check "
+                    "its pods for scheduling or image-pull problems.",
+                )
+            )
+        elif ready < desired:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "daemonsets",
+                    f"DaemonSet {name} has {ready} of {desired} "
+                    "pod(s) ready — some targeted nodes are not "
+                    "running it yet. Check its pods on those nodes.",
+                )
+            )
+        if misscheduled:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "daemonsets",
+                    f"DaemonSet {name} has {misscheduled} "
+                    "misscheduled pod(s) — running on nodes that "
+                    "should no longer run it. They usually clear "
+                    "once the controller catches up.",
+                )
+            )
+        strategy = (spec.get("updateStrategy", {}) or {}).get(
+            "type", "RollingUpdate"
+        )
+        updated = status.get("updatedNumberScheduled")
+        if (
+            desired
+            and ready >= desired
+            and strategy == "RollingUpdate"
+            and updated is not None
+            and updated < desired
+        ):
+            findings.append(
+                Finding(
+                    "WARN",
+                    "daemonsets",
+                    f"DaemonSet {name} rollout has not finished: "
+                    f"{updated} of {desired} pod(s) run the updated "
+                    "template. If it stays this way, check for a "
+                    "pod that cannot be replaced.",
+                )
+            )
+    if not findings:
+        findings.append(
+            Finding(
+                "OK",
+                "daemonsets",
+                f"All {len(daemonsets)} daemonset(s) ready on every "
+                "targeted node.",
+            )
+        )
+    return findings
+
+
 _QUANTITY_RE = re.compile(r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)([a-zA-Z]{0,2})$")
 _QUANTITY_MULTIPLIERS = {
     "": 1.0,
@@ -690,7 +791,7 @@ def check_node_capacity(nodes_doc, pods_doc=None):
 def run_all(docs):
     """docs: dict with optional keys 'nodes', 'pods', 'operators',
     'deployments', 'services', 'endpoints', 'pvcs', 'jobs', 'cronjobs',
-    'routes'."""
+    'routes', 'daemonsets'."""
     findings = []
     if "nodes" in docs:
         findings += check_nodes(docs["nodes"])
@@ -710,6 +811,8 @@ def run_all(docs):
         findings += check_cronjobs(docs["cronjobs"])
     if "routes" in docs:
         findings += check_routes(docs["routes"])
+    if "daemonsets" in docs:
+        findings += check_daemonsets(docs["daemonsets"])
     if "nodes" in docs and "pods" in docs:
         findings += check_node_capacity(docs["nodes"], docs["pods"])
     return findings
