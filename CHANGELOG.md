@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-30
+
+- New check: **DaemonSets not ready on every node** — a node agent
+  ready on none of its desired nodes fails; ready on only some
+  warns, as do misscheduled pods, a DaemonSet scheduled on zero
+  nodes (its selector/affinity/tolerations may match nothing), and
+  a RollingUpdate rollout that has not finished (OnDelete
+  DaemonSets are exempt).
+- New `--daemonsets` CLI option; `--live` mode now fetches
+  DaemonSets too.
+- Added `examples/sample-daemonsets.yaml`.
+
 ## 0.6.0 — 2026-12-26
 
 - New check: **Routes not admitted** (OpenShift) — a route rejected

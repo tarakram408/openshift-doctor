@@ -37,12 +37,13 @@ oc get pvc -A -o yaml > pvcs.yaml
 oc get jobs -A -o yaml > jobs.yaml
 oc get cronjobs -A -o yaml > cronjobs.yaml
 oc get routes -A -o yaml > routes.yaml
+oc get daemonsets -A -o yaml > daemonsets.yaml
 
 osdoctor --nodes nodes.yaml --pods pods.yaml --operators co.yaml \
   --deployments deployments.yaml \
   --services services.yaml --endpoints endpoints.yaml \
   --pvcs pvcs.yaml --jobs jobs.yaml --cronjobs cronjobs.yaml \
-  --routes routes.yaml
+  --routes routes.yaml --daemonsets daemonsets.yaml
 ```
 
 Against a live cluster (`oc` must be installed and logged in):
@@ -152,6 +153,26 @@ every router (often `HostAlreadyClaimed` — another route owns the
 hostname) fails; not picked up by any router yet warns. Admission
 on any one router is enough.
 
+The DaemonSets check needs its own file:
+
+```bash
+osdoctor --daemonsets examples/sample-daemonsets.yaml
+```
+
+```
+[WARN] (daemonsets) DaemonSet prod/log-agent has 2 of 3 pod(s) ready — some targeted nodes are not running it yet. Check its pods on those nodes.
+
+Summary: 0 OK, 1 warning(s), 0 failure(s).
+```
+
+A DaemonSet usually runs a node agent, so a pod missing or not
+ready on some nodes means those nodes are silently uncovered.
+Ready on none of the desired nodes fails; ready on only some
+warns, as do misscheduled pods, a DaemonSet scheduled on zero
+nodes, and a RollingUpdate rollout that has not finished
+(OnDelete DaemonSets are exempt — their pods update only when
+deleted by hand).
+
 The node-capacity check runs automatically whenever both `--nodes` and
 `--pods` are supplied (including `--live`):
 
@@ -195,6 +216,10 @@ Summary: 2 OK, 1 warning(s), 1 failure(s).
   every router (e.g. `HostAlreadyClaimed`) fails, since its hostname
   will not serve the application; not yet picked up by any router
   warns. Admission on any one router is enough. Needs `--routes`.
+- **DaemonSets** — a node agent not ready on every targeted node:
+  ready on none fails, ready on only some warns, as do misscheduled
+  pods, a DaemonSet scheduled on zero nodes, and an unfinished
+  RollingUpdate rollout. Needs `--daemonsets`.
 - **Node capacity** — the CPU/memory *requests* of the pods scheduled
   on each node vs. the node's allocatable CPU/memory: 90%+ promised
   warns (almost no room for new pods), over 100% fails
