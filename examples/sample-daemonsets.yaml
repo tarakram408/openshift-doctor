@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: List
+items:
+  - metadata:
+      name: node-exporter
+      namespace: openshift-monitoring
+    spec:
+      updateStrategy:
+        type: RollingUpdate
+    status:
+      desiredNumberScheduled: 3
+      currentNumberScheduled: 3
+      numberReady: 3
+      numberAvailable: 3
+      numberUnavailable: 0
+      updatedNumberScheduled: 3
+      numberMisscheduled: 0
+  - metadata:
+      name: log-agent
+      namespace: prod
+    spec:
+      updateStrategy:
+        type: RollingUpdate
+    status:
+      desiredNumberScheduled: 3
+      currentNumberScheduled: 3
+      numberReady: 2
+      numberAvailable: 2
+      numberUnavailable: 1
+      updatedNumberScheduled: 3
+      numberMisscheduled: 0
